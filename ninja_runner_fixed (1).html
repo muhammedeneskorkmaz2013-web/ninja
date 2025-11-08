@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ninja Runner - Platform Oyunu</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 500px;
+            background: linear-gradient(to bottom, #87CEEB 0%, #98D8E8 100%);
+            border: 4px solid #333;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        #score {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        #health {
+            position: absolute;
+            top: 60px;
+            left: 20px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        #healthBar {
+            display: inline-block;
+            width: 200px;
+            height: 25px;
+            background: rgba(0,0,0,0.5);
+            border: 3px solid #fff;
+            border-radius: 15px;
+            overflow: hidden;
+            vertical-align: middle;
+            margin-left: 10px;
+        }
+
+        #healthFill {
+            height: 100%;
+            background: linear-gradient(to right, #e74c3c, #c0392b);
+            transition: width 0.3s ease;
+            width: 100%;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: #fff;
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+            z-index: 20;
+        }
+
+        #gameOver h2 {
+            font-size: 36px;
+            margin-bottom: 20px;
+            color: #ff6b6b;
+        }
+
+        #gameOver p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        #restartBtn {
+            font-size: 20px;
+            padding: 15px 40px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #restartBtn:hover {
+            background: #45a049;
+            transform: scale(1.05);
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            color: #fff;
+            padding: 15px 25px;
+            border-radius: 10px;
+            font-size: 14px;
+            text-align: center;
+            z-index: 10;
+        }
+
+        @media (max-width: 768px) {
+            #gameContainer {
+                height: 400px;
+            }
+            #score {
+                font-size: 20px;
+            }
+            #instructions {
+                font-size: 12px;
+                padding: 10px 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="score">Skor: 0</div>
+        <div id="health">
+            ❤️ Can:
+            <div id="healthBar">
+                <div id="healthFill"></div>
+            </div>
+        </div>
+        <div id="instructions">
+            🎮 KONTROLLER: A/D = Sol/Sağ | SPACE/↑ = Zıpla | SOL TIKLAMA / SHIFT / CTRL = Ateş Et<br>
+            🎯 Düşmanları vur, engelleri atla, en yüksek skoru yap!
+        </div>
+        <div id="gameOver">
+            <h2>OYUN BİTTİ!</h2>
+            <p>Final Skorun: <span id="finalScore">0</span></p>
+            <button id="restartBtn">Tekrar Oyna</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score');
+        const healthFill = document.getElementById('healthFill');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreDisplay = document.getElementById('finalScore');
+        const restartBtn = document.getElementById('restartBtn');
+
+        // Canvas boyutunu ayarla
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Oyun durumu
+        let gameState = {
+            running: false,
+            score: 0,
+            frame: 0,
+            health: 100,
+            maxHealth: 100,
+            cameraX: 0,
+            lastSpawnX: 0
+        };
+
+        // Ninja karakteri
+        const ninja = {
+            x: 100,
+            y: 0,
+            width: 40,
+            height: 50,
+            velocityX: 0,
+            velocityY: 0,
+            gravity: 0.5,
+            jumpPower: -15,
+            speed: 3,
+            isJumping: false,
+            animFrame: 0,
+            color: '#000'
+        };
+
+        // Oyun nesneleri
+        let projectiles = [];
+        let enemies = [];
+        let obstacles = [];
+        let bonuses = [];
+
+        // Ses efektleri (basit ses API)
+        const sounds = {
+            jump: () => playSound(200, 0.1, 'sine'),
+            shoot: () => playSound(400, 0.05, 'square'),
+            hit: () => playSound(100, 0.15, 'sawtooth'),
+            bonus: () => playSound(600, 0.1, 'sine')
+        };
+
+        function playSound(freq, duration, type) {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                
+                oscillator.frequency.value = freq;
+                oscillator.type = type;
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                
+                oscillator.start(audioCtx.currentTime);
+                oscillator.stop(audioCtx.currentTime + duration);
+            } catch(e) {
+                console.log('Ses çalınamadı');
+            }
+        }
+
+        // Zemin seviyesi
+        const groundLevel = canvas.height - 80;
+
+        // Ninja çizimi
+        function drawNinja() {
+            ctx.save();
+            
+            // Gövde (siyah ninja kıyafeti)
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillRect(ninja.x, ninja.y, ninja.width, ninja.height);
+            
+            // Kafa
+            ctx.fillStyle = '#34495e';
+            ctx.fillRect(ninja.x + 8, ninja.y - 15, 24, 20);
+            
+            // Göz (beyaz)
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(ninja.x + 15, ninja.y - 10, 10, 6);
+            
+            // Göz bebeği
+            ctx.fillStyle = '#000';
+            ctx.fillRect(ninja.x + 20, ninja.y - 9, 3, 4);
+            
+            // Kırmızı bandana
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillRect(ninja.x + 8, ninja.y - 18, 24, 5);
+            
+            // Bandana uçları
+            ctx.fillRect(ninja.x + 32, ninja.y - 16, 8, 3);
+            ctx.fillRect(ninja.x + 32, ninja.y - 12, 6, 2);
+            
+            // Bacaklar (sadece hareket ederken animasyon)
+            const legOffset = ninja.velocityX !== 0 ? Math.sin(gameState.frame * 0.3) * 5 : 0;
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillRect(ninja.x + 8, ninja.y + ninja.height, 10, 15 + legOffset);
+            ctx.fillRect(ninja.x + 22, ninja.y + ninja.height, 10, 15 - legOffset);
+            
+            ctx.restore();
+        }
+
+        // Mermi oluştur
+        function createProjectile() {
+            projectiles.push({
+                x: ninja.x + ninja.width,
+                y: ninja.y + ninja.height / 2,
+                width: 15,
+                height: 15,
+                speed: 8
+            });
+            sounds.shoot();
+        }
+
+        // Mermi çizimi (ninja yıldızı)
+        function drawProjectile(proj) {
+            ctx.save();
+            ctx.translate(proj.x + proj.width/2, proj.y + proj.height/2);
+            ctx.rotate(gameState.frame * 0.3);
+            
+            ctx.fillStyle = '#ffd700';
+            ctx.beginPath();
+            for (let i = 0; i < 4; i++) {
+                const angle = (Math.PI / 2) * i;
+                const x = Math.cos(angle) * 8;
+                const y = Math.sin(angle) * 8;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+                
+                const innerAngle = angle + Math.PI / 4;
+                const ix = Math.cos(innerAngle) * 3;
+                const iy = Math.sin(innerAngle) * 3;
+                ctx.lineTo(ix, iy);
+            }
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.restore();
+        }
+
+        // Düşman oluştur - ninja'nın çok ilerisinde
+        function createEnemy() {
+            const types = ['basic', 'fast', 'strong'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            
+            let enemy = {
+                x: ninja.x + 400 + Math.random() * 200,
+                y: groundLevel - 40,
+                width: 40,
+                height: 40,
+                speed: 0,
+                health: 1,
+                damage: 15,
+                type: type
+            };
+            
+            if (type === 'fast') {
+                enemy.width = 30;
+                enemy.height = 30;
+                enemy.damage = 10;
+                enemy.color = '#e74c3c';
+            } else if (type === 'strong') {
+                enemy.health = 2;
+                enemy.width = 50;
+                enemy.height = 50;
+                enemy.damage = 25;
+                enemy.color = '#8e44ad';
+            } else {
+                enemy.color = '#27ae60';
+            }
+            
+            enemies.push(enemy);
+        }
+
+        // Düşman çizimi
+        function drawEnemy(enemy) {
+            // Gövde
+            ctx.fillStyle = enemy.color;
+            ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+            
+            // Gözler (kötü bakış)
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(enemy.x + 8, enemy.y + 10, 8, 8);
+            ctx.fillRect(enemy.x + enemy.width - 16, enemy.y + 10, 8, 8);
+            
+            ctx.fillStyle = '#000';
+            ctx.fillRect(enemy.x + 10, enemy.y + 12, 4, 4);
+            ctx.fillRect(enemy.x + enemy.width - 14, enemy.y + 12, 4, 4);
+            
+            // Can göstergesi (güçlü düşman için)
+            if (enemy.health > 1) {
+                ctx.fillStyle = '#e74c3c';
+                ctx.fillRect(enemy.x, enemy.y - 8, enemy.width * (enemy.health / 2), 4);
+            }
+        }
+
+        // Engel oluştur - ninja'nın çok ilerisinde
+        function createObstacle() {
+            obstacles.push({
+                x: ninja.x + 400 + Math.random() * 200,
+                y: groundLevel - 50,
+                width: 40,
+                height: 50,
+                type: Math.random() > 0.5 ? 'box' : 'spike'
+            });
+        }
+
+        // Engel çizimi
+        function drawObstacle(obs) {
+            if (obs.type === 'box') {
+                // Kutu
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                ctx.strokeStyle = '#654321';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
+                
+                // Kutu detayları
+                ctx.strokeRect(obs.x + 5, obs.y + 5, obs.width - 10, obs.height - 10);
+            } else {
+                // Diken
+                ctx.fillStyle = '#555';
+                ctx.beginPath();
+                ctx.moveTo(obs.x, obs.y + obs.height);
+                ctx.lineTo(obs.x + obs.width / 2, obs.y);
+                ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#999';
+                ctx.beginPath();
+                ctx.moveTo(obs.x + 5, obs.y + obs.height);
+                ctx.lineTo(obs.x + obs.width / 2, obs.y + 10);
+                ctx.lineTo(obs.x + obs.width - 5, obs.y + obs.height);
+                ctx.closePath();
+                ctx.fill();
+            }
+        }
+
+        // Bonus oluştur - ninja'nın çok ilerisinde
+        function createBonus() {
+            bonuses.push({
+                x: ninja.x + 400 + Math.random() * 200,
+                y: groundLevel - 100 - Math.random() * 50,
+                width: 20,
+                height: 20,
+                speed: 0
+            });
+        }
+
+        // Bonus çizimi (yıldız)
+        function drawBonus(bonus) {
+            ctx.save();
+            ctx.translate(bonus.x + bonus.width/2, bonus.y + bonus.height/2);
+            ctx.rotate(gameState.frame * 0.05);
+            
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+                const angle = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+                const x = Math.cos(angle) * 10;
+                const y = Math.sin(angle) * 10;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+                
+                const innerAngle = angle + Math.PI / 5;
+                const ix = Math.cos(innerAngle) * 4;
+                const iy = Math.sin(innerAngle) * 4;
+                ctx.lineTo(ix, iy);
+            }
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.strokeStyle = '#FFA500';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        // Çarpışma kontrolü
+        function checkCollision(obj1, obj2) {
+            return obj1.x < obj2.x + obj2.width &&
+                   obj1.x + obj1.width > obj2.x &&
+                   obj1.y < obj2.y + obj2.height &&
+                   obj1.y + obj1.height > obj2.y;
+        }
+
+        // Zemin çizimi
+        function drawGround() {
+            // Yeşil zemin (sonsuz)
+            ctx.fillStyle = '#27ae60';
+            ctx.fillRect(gameState.cameraX - 100, groundLevel, canvas.width + 200, canvas.height - groundLevel);
+            
+            // Toprak detayı
+            ctx.fillStyle = '#16a085';
+            const startX = Math.floor(gameState.cameraX / 30) * 30;
+            for (let i = startX; i < gameState.cameraX + canvas.width; i += 30) {
+                ctx.fillRect(i, groundLevel + 5, 20, 3);
+            }
+        }
+
+        // Arka plan
+        function drawBackground() {
+            // Bulutlar - parallax etkisi ile
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            const cloudParallax = gameState.cameraX * 0.3;
+            const startCloud = Math.floor(cloudParallax / 300) * 300;
+            
+            for (let i = -1; i < 5; i++) {
+                const x = startCloud + (i * 300) - cloudParallax;
+                const y = 50 + (i % 3) * 30;
+                ctx.beginPath();
+                ctx.arc(x, y, 30, 0, Math.PI * 2);
+                ctx.arc(x + 25, y, 35, 0, Math.PI * 2);
+                ctx.arc(x + 50, y, 30, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Oyun güncelleme
+        function update() {
+            if (!gameState.running) return;
+
+            gameState.frame++;
+
+            // Ninja yatay hareketi
+            ninja.x += ninja.velocityX;
+            
+            // Kamera ninja'yı takip eder
+            const targetCameraX = ninja.x - canvas.width / 3;
+            gameState.cameraX = Math.max(0, targetCameraX);
+            
+            // Ekran sınırları kontrolü
+            if (ninja.x < 0) ninja.x = 0;
+
+            // Ninja fiziği
+            ninja.velocityY += ninja.gravity;
+            ninja.y += ninja.velocityY;
+
+            if (ninja.y > groundLevel - ninja.height) {
+                ninja.y = groundLevel - ninja.height;
+                ninja.velocityY = 0;
+                ninja.isJumping = false;
+            }
+
+            // Mermileri güncelle
+            projectiles = projectiles.filter(proj => {
+                proj.x += proj.speed;
+                return proj.x < gameState.cameraX + canvas.width + 100;
+            });
+
+            // Düşmanları güncelle
+            enemies.forEach((enemy, eIndex) => {
+                // Ninja ile çarpışma
+                if (checkCollision(ninja, enemy)) {
+                    gameState.health -= enemy.damage;
+                    updateHealthBar();
+                    sounds.hit();
+                    
+                    if (gameState.health <= 0) {
+                        gameState.health = 0;
+                        gameOver();
+                    }
+                    
+                    enemies.splice(eIndex, 1);
+                }
+            });
+
+            // Mermilerin düşmanlara çarpması
+            projectiles.forEach((proj, pIndex) => {
+                enemies.forEach((enemy, eIndex) => {
+                    if (checkCollision(proj, enemy)) {
+                        enemy.health--;
+                        projectiles.splice(pIndex, 1);
+                        
+                        if (enemy.health <= 0) {
+                            enemies.splice(eIndex, 1);
+                            gameState.score += 10;
+                            sounds.hit();
+                        }
+                    }
+                });
+            });
+
+            // Engelleri güncelle
+            obstacles.forEach((obs, oIndex) => {
+                if (checkCollision(ninja, obs)) {
+                    gameState.health -= 20;
+                    updateHealthBar();
+                    sounds.hit();
+                    
+                    if (gameState.health <= 0) {
+                        gameState.health = 0;
+                        gameOver();
+                    }
+                    
+                    obstacles.splice(oIndex, 1);
+                }
+            });
+
+            // Bonusları güncelle
+            bonuses.forEach((bonus, bIndex) => {
+                if (checkCollision(ninja, bonus)) {
+                    gameState.score += 25;
+                    sounds.bonus();
+                    bonuses.splice(bIndex, 1);
+                }
+            });
+
+            // Yeni düşman oluştur
+            if (ninja.x - gameState.lastSpawnX > 200) {
+                if (Math.random() > 0.4) {
+                    createEnemy();
+                }
+                if (Math.random() > 0.6) {
+                    createObstacle();
+                }
+                if (Math.random() > 0.7) {
+                    createBonus();
+                }
+                gameState.lastSpawnX = ninja.x;
+            }
+
+            // Ekranın gerisinde kalan nesneleri temizle
+            enemies = enemies.filter(e => e.x > gameState.cameraX - 100);
+            obstacles = obstacles.filter(o => o.x > gameState.cameraX - 100);
+            bonuses = bonuses.filter(b => b.x > gameState.cameraX - 100);
+            projectiles = projectiles.filter(p => p.x > gameState.cameraX - 50 && p.x < gameState.cameraX + canvas.width + 50);
+
+            scoreDisplay.textContent = 'Skor: ' + gameState.score;
+        }
+
+        // Can barını güncelle
+        function updateHealthBar() {
+            const healthPercent = (gameState.health / gameState.maxHealth) * 100;
+            healthFill.style.width = healthPercent + '%';
+            
+            // Can durumuna göre renk değiştir
+            if (healthPercent > 60) {
+                healthFill.style.background = 'linear-gradient(to right, #2ecc71, #27ae60)';
+            } else if (healthPercent > 30) {
+                healthFill.style.background = 'linear-gradient(to right, #f39c12, #e67e22)';
+            } else {
+                healthFill.style.background = 'linear-gradient(to right, #e74c3c, #c0392b)';
+            }
+        }
+
+        // Çizim
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Kamera transformasyonu uygula
+            ctx.save();
+            ctx.translate(-gameState.cameraX, 0);
+            
+            drawBackground();
+            drawGround();
+            
+            bonuses.forEach(drawBonus);
+            obstacles.forEach(drawObstacle);
+            enemies.forEach(drawEnemy);
+            projectiles.forEach(drawProjectile);
+            drawNinja();
+            
+            ctx.restore();
+        }
+
+        // Oyun döngüsü
+        function gameLoop() {
+            handleMovement();
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Oyunu başlat
+        function startGame() {
+            // Tuş durumlarını sıfırla
+            keys = {};
+            mousePressed = false;
+            lastShotTime = 0;
+            
+            gameState = {
+                running: true,
+                score: 0,
+                frame: 0,
+                health: 100,
+                maxHealth: 100,
+                cameraX: 0,
+                lastSpawnX: 0
+            };
+            
+            // Ninja'yı tamamen sıfırla
+            ninja.x = 100;
+            ninja.y = groundLevel - ninja.height;
+            ninja.velocityX = 0;
+            ninja.velocityY = 0;
+            ninja.isJumping = false;
+            
+            projectiles = [];
+            enemies = [];
+            obstacles = [];
+            bonuses = [];
+            
+            updateHealthBar();
+            gameOverScreen.style.display = 'none';
+            document.getElementById('instructions').style.display = 'block';
+            
+            gameLoop();
+        }
+
+        // Oyun bitti
+        function gameOver() {
+            gameState.running = false;
+            finalScoreDisplay.textContent = gameState.score;
+            gameOverScreen.style.display = 'block';
+            document.getElementById('instructions').style.display = 'none';
+        }
+
+        // Kontroller
+        let keys = {};
+        let mousePressed = false;
+        let lastShotTime = 0;
+        const shootCooldown = 300;
+        
+        document.addEventListener('keydown', (e) => {
+            if (!gameState.running) return;
+            keys[e.code] = true;
+            
+            if ((e.code === 'Space' || e.code === 'ArrowUp') && !ninja.isJumping) {
+                ninja.velocityY = ninja.jumpPower;
+                ninja.isJumping = true;
+                sounds.jump();
+            }
+            
+            // Sol Shift veya Ctrl ile de ateş et
+            if (e.code === 'ShiftLeft' || e.code === 'ControlLeft' || e.code === 'ShiftRight' || e.code === 'ControlRight') {
+                const now = Date.now();
+                if (now - lastShotTime > shootCooldown) {
+                    createProjectile();
+                    lastShotTime = now;
+                }
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+        
+        // Her frame'de hareket kontrolü
+        function handleMovement() {
+            if (!gameState.running) return;
+            
+            ninja.velocityX = 0;
+            
+            if (keys['KeyA'] || keys['ArrowLeft']) {
+                ninja.velocityX = -ninja.speed;
+            }
+            if (keys['KeyD'] || keys['ArrowRight']) {
+                ninja.velocityX = ninja.speed;
+            }
+        }
+
+        canvas.addEventListener('click', (e) => {
+            if (!gameState.running) return;
+            e.preventDefault();
+            const now = Date.now();
+            if (now - lastShotTime > shootCooldown) {
+                createProjectile();
+                lastShotTime = now;
+            }
+        });
+        
+        // Fare basılı tutma desteği
+        canvas.addEventListener('mousedown', (e) => {
+            if (!gameState.running) return;
+            mousePressed = true;
+        });
+        
+        canvas.addEventListener('mouseup', (e) => {
+            mousePressed = false;
+        });
+
+        // Mobil dokunma desteği
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (!gameState.running) return;
+            
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const touchX = touch.clientX - rect.left;
+            
+            if (touchX < canvas.width / 2) {
+                // Sol taraf - zıpla
+                if (!ninja.isJumping) {
+                    ninja.velocityY = ninja.jumpPower;
+                    ninja.isJumping = true;
+                    sounds.jump();
+                }
+            } else {
+                // Sağ taraf - ateş et
+                const now = Date.now();
+                if (now - lastShotTime > shootCooldown) {
+                    createProjectile();
+                    lastShotTime = now;
+                }
+            }
+        });
+
+        restartBtn.addEventListener('click', startGame);
+
+        // Oyunu başlat
+        startGame();
+    </script>
+</body>
+</html>
